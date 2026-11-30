@@ -1,0 +1,7 @@
+# A workload for the esinos scheduler.
+# One process per line: pid arrival burst priority
+# (priority: 1 = most urgent)
+A 0 6 2
+B 2 2 1
+C 4 7 3
+D 5 3 1
