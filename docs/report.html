@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>esinos - Project report</title>
+<style>
+  @page { size: A4; margin: 17mm 18mm 16mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size: 10.2pt;
+         line-height: 1.42; color: #1b1f24; margin: 0; }
+  h1 { font-size: 21pt; margin: 0 0 2pt; letter-spacing: -0.3pt; }
+  h2 { font-size: 12.5pt; margin: 13pt 0 4pt; padding-bottom: 2pt; color: #12355b;
+       border-bottom: 1.2pt solid #12355b; break-after: avoid; }
+  h3 { font-size: 10.4pt; margin: 8pt 0 2pt; color: #12355b; break-after: avoid; }
+  p { margin: 0 0 5pt; text-align: justify; }
+  ul { margin: 0 0 5pt; padding-left: 15pt; }
+  li { margin-bottom: 2pt; }
+  code, pre { font-family: Consolas, "DejaVu Sans Mono", monospace; }
+  code { font-size: 9.2pt; background: #eef2f6; padding: 0 2pt; border-radius: 2pt; }
+  pre { font-size: 7.9pt; line-height: 1.25; background: #f4f6f8; border-left: 2.5pt solid #12355b;
+        padding: 5pt 7pt; margin: 4pt 0 6pt; white-space: pre; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 6pt; font-size: 9.2pt; break-inside: avoid; }
+  th, td { border: 0.6pt solid #b9c2cc; padding: 2.2pt 5pt; text-align: left; vertical-align: top; }
+  th { background: #12355b; color: #fff; font-weight: 600; }
+  td.n, th.n { text-align: right; }
+  .best { background: #dff3e4; font-weight: 600; }
+  .head { border-bottom: 2pt solid #12355b; padding-bottom: 6pt; margin-bottom: 8pt; }
+  .sub { font-size: 11pt; color: #44505c; margin: 0 0 5pt; }
+  .meta { font-size: 9.4pt; color: #44505c; margin: 0; text-align: left; }
+  .fill { background: #fff4c2; }
+  .disk { display: flex; margin: 4pt 0 2pt; font-size: 8pt; text-align: center; break-inside: avoid; }
+  .disk div { border: 0.6pt solid #12355b; padding: 3pt 2pt; margin-right: -0.6pt; }
+  .cap { font-size: 8.6pt; color: #44505c; margin: 0 0 6pt; text-align: left; }
+  .two { display: flex; gap: 12pt; }
+  .two > div { flex: 1; }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>esinos</h1>
+  <p class="sub">A simulated operating system kernel &mdash; project report</p>
+  <p class="meta">Operating Systems, Autumn 2026 &middot; Pr. Ilias Tougui &middot; UIR / ESIN &middot; Project 4 (Advanced)</p>
+  <p class="meta">Team: Ziad (esinos, menus), Amjad (scheduler), Chennouf (memory), Ali Gsimi (file system) &middot; Repository: https://github.com/Amjad-aitmh/esinos</p>
+</div>
+
+<h2>1. Objective</h2>
+<p>esinos is a simulation, in user space, of the three subsystems of a kernel studied in the
+course: a <b>CPU scheduler</b> (FCFS, SJF, Round Robin, Priority, Gantt chart, average waiting and
+turnaround times), a <b>memory manager</b> (paging, logical to physical translation, FIFO / LRU /
+Optimal, TLB and EAT) and, as a bonus, a <b>mini file system</b> with inode-based allocation on a
+disk file. Everything is reached from one integrated menu. The program is written in Python 3 with
+the standard library only (about 1,900 lines, comments included).</p>
+
+<h2>2. Approach</h2>
+
+<h3>2.1 Three choices that guided the design</h3>
+<ul>
+  <li><b>A program that explains itself.</b> We did not want a tool that only prints a final
+  number. Every decision is printed with its reason, for example
+  <code>t=2 quantum of 2 used up: P1 goes to the back of the queue</code> or
+  <code>FIFO: page 7 is the oldest in memory (loaded at t=1)</code>. Reading the output is enough
+  to follow the algorithm by hand.</li>
+  <li><b>One loop, small rules.</b> Each subsystem has a single simulation loop shared by all its
+  algorithms. An algorithm is reduced to the one thing that makes it different: the rule that
+  picks the next process, or the rule that picks the page to evict.</li>
+  <li><b>Logic separated from display.</b> <code>scheduler.py</code>, <code>memory.py</code> and
+  <code>filesystem.py</code> never print: they return data. <code>menus.py</code> and
+  <code>ui.py</code> do all the input and output. This is what makes automatic checking possible.</li>
+</ul>
+
+<h3>2.2 CPU scheduler</h3>
+<p>The clock advances one unit of time per turn of the loop. Each turn does five things in the same
+order: (1) admit the processes that arrive, (2) for Round Robin, take the CPU back if the quantum is
+used up, (3) for preemptive algorithms, take the CPU back if a waiting process is strictly better,
+(4) if the CPU is free, pick a process, (5) run it for one unit. The six algorithms are described by
+a table of two columns:</p>
+<table>
+  <tr><th>Algorithm</th><th>Rule used to pick</th><th>Preemptive</th><th>Algorithm</th><th>Rule used to pick</th><th>Preemptive</th></tr>
+  <tr><td>FCFS</td><td>first in the queue</td><td>no</td><td>RR</td><td>first in the queue + quantum</td><td>by the quantum</td></tr>
+  <tr><td>SJF</td><td>least time remaining</td><td>no</td><td>PRIORITY</td><td>smallest priority number</td><td>no</td></tr>
+  <tr><td>SRTF</td><td>least time remaining</td><td>yes</td><td>PRIORITY-P</td><td>smallest priority number</td><td>yes</td></tr>
+</table>
+<p>The loop records who owned the CPU at each unit of time. The Gantt chart is obtained by grouping
+equal neighbours of that list, and the metrics come from the finish times:
+turnaround = finish &minus; arrival, waiting = turnaround &minus; burst, response = first run &minus; arrival.
+SRTF and preemptive Priority were not required; with this design they cost one line each.</p>
+
+<h3>2.3 Memory manager</h3>
+<p>For every page of the reference string, the loop does what an MMU does: look in the TLB; if
+absent, look in the page table; if absent, it is a page fault, and the page is loaded into a free
+frame or in place of a victim. FIFO evicts the page with the smallest loading time, LRU the page
+with the smallest last-use time, and Optimal the page whose next use is the farthest in the rest of
+the string. A logical address is cut into page = address &divide; page size and offset = remainder,
+and the physical address is frame &times; page size + offset. The TLB hit rate <i>a</i> and the page
+fault rate <i>p</i> are measured during the simulation and then used in the formulas
+EAT = a(e + m) + (1 &minus; a)(e + 2m) and EAT<sub>total</sub> = (1 &minus; p) EAT + p &times; fault time.</p>
+
+<h3>2.4 File system (bonus)</h3>
+<p>The disk is one ordinary file of 4096 bytes, cut into 64 blocks of 64 bytes:</p>
+<div class="disk">
+  <div style="flex:1.3;background:#dbe7f3">0<br>superblock</div>
+  <div style="flex:1.3;background:#fff4c2">1<br>block map</div>
+  <div style="flex:3;background:#e7dff3">2 &ndash; 5<br>inode table (16 inodes &times; 16 bytes)</div>
+  <div style="flex:9;background:#dff3e4">6 &ndash; 63<br>data blocks</div>
+</div>
+<p class="cap">Layout of the disk image <code>esinos.img</code>. An inode holds a type, a size and 8 direct block pointers.</p>
+<p>As in Unix, the inode does not contain the file name. Names are kept in the root directory, and
+the root directory is itself the file of inode 0, whose contents are 16-byte entries
+(name, inode number). Reading the directory and reading a text file therefore use the same
+function. The scheduler and the memory manager can load their workloads from files stored on this
+disk, which connects the three parts of the project.</p>
+
+<h2>3. Difficulties</h2>
+<ul>
+  <li><b>Ties and simultaneous events in the scheduler.</b> Two processes with the same burst, or a
+  process that arrives exactly when a quantum ends, can be ordered in two valid ways that give two
+  different Gantt charts. We had to fix one convention and write it down: a tie is won by the
+  process that has waited longest in the queue, and arrivals are handled before the end of the
+  quantum.</li>
+  <li><b>Keeping the TLB consistent.</b> If a page evicted from memory stays in the TLB, a
+  later access is counted as a TLB hit on a frame that now holds another page. The entry of the
+  victim has to be removed at the moment of the eviction, a step that is easy to forget because
+  the fault count stays correct without it.</li>
+  <li><b>Optimal needs the future.</b> It is the only algorithm that cannot work with the past
+  alone. We pass it the rest of the reference string, and we present it as a reference value and
+  not as an algorithm that a real system could use.</li>
+  <li><b>Writing structures as bytes.</b> A file system stores fixed-size binary records, not
+  Python objects. This requires the <code>struct</code> module, and the size of every field had to be
+  chosen so that an inode is exactly 16 bytes.</li>
+  <li><b>A failure in the middle of an operation.</b> If the disk becomes full while a file is being
+  created, some blocks are already allocated. The disk file is written only when the whole
+  operation has succeeded; otherwise the last saved state is reloaded.</li>
+  <li><b>Being sure the results are right.</b> A wrong average looks as plausible as a correct one.
+  We added a self-test that runs at every boot (section 4).</li>
+</ul>
+
+<h2>4. Results</h2>
+<div class="two">
+<div>
+<h3>Scheduler &mdash; 4 processes, quantum 2</h3>
+<table>
+  <tr><th>Algorithm</th><th class="n">Avg waiting</th><th class="n">Avg response</th><th class="n">Switches</th></tr>
+  <tr><td>FCFS</td><td class="n">8.75</td><td class="n">8.75</td><td class="n">3</td></tr>
+  <tr><td>SJF</td><td class="n">7.75</td><td class="n">7.75</td><td class="n">3</td></tr>
+  <tr><td>SRTF</td><td class="n best">6.50</td><td class="n">4.25</td><td class="n">4</td></tr>
+  <tr><td>RR</td><td class="n">12.75</td><td class="n best">2.00</td><td class="n">12</td></tr>
+  <tr><td>PRIORITY</td><td class="n">10.00</td><td class="n">10.00</td><td class="n">3</td></tr>
+  <tr><td>PRIORITY-P</td><td class="n">10.75</td><td class="n">8.50</td><td class="n">4</td></tr>
+</table>
+<p class="cap">Workload (arrival, burst, priority): P1 (0, 8, 2), P2 (1, 4, 3), P3 (2, 9, 1), P4 (3, 5, 4).</p>
+</div>
+<div>
+<h3>Memory &mdash; page faults</h3>
+<table>
+  <tr><th>Reference string</th><th class="n">Frames</th><th class="n">FIFO</th><th class="n">LRU</th><th class="n">Optimal</th></tr>
+  <tr><td>Textbook, 20 requests</td><td class="n">3</td><td class="n">15</td><td class="n">12</td><td class="n best">9</td></tr>
+  <tr><td>Belady, 12 requests</td><td class="n">3</td><td class="n">9</td><td class="n">10</td><td class="n best">7</td></tr>
+  <tr><td>Belady, 12 requests</td><td class="n">4</td><td class="n">10</td><td class="n">8</td><td class="n best">6</td></tr>
+</table>
+<p class="cap">Textbook string: 7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1. Belady string: 1 2 3 4 1 2 5 1 2 3 4 5.</p>
+</div>
+</div>
+
+<pre> RR (quantum 2)
+ +----+----+----+----+----+----+----+----+----+----+----+----+------+
+ | P1 | P2 | P3 | P1 | P4 | P2 | P3 | P1 | P4 | P3 | P1 | P4 |  P3  |
+ +----+----+----+----+----+----+----+----+----+----+----+----+------+
+ 0    2    4    6    8    10   12   14   16   18   20   22   23     26
+
+ t  | Page | F0  | F1  | F2  | TLB   | Result | Why
+  3 |    1 |  7  |  0  | [1] | {0,1} | FAULT  | page fault: frame 2 is free
+  4 |    2 | [2] |  0  |  1  | {1,2} | FAULT  | FIFO: page 7 is the oldest in memory (loaded at t=1)
+  5 |    0 |  2  |  0  |  1  | {2,0} | HIT    | page 0 is already in frame 1</pre>
+
+<p><b>What the numbers show.</b> No scheduling algorithm is best everywhere: SRTF gives the
+shortest average waiting time, while Round Robin gives by far the shortest response time and pays
+for it with four times more context switches. The quantum explorer confirms the course: with a
+quantum of 9 (the longest burst) Round Robin produces exactly the FCFS schedule (waiting 8.75).
+For memory, the order FIFO &ge; LRU &ge; Optimal is found on the textbook string, and the program
+detects Belady's anomaly: with FIFO, going from 3 to 4 frames raises the faults from 9 to 10,
+which never happens with LRU or Optimal. With a 2-entry TLB and LRU on the textbook string, the
+TLB hit rate is 0.25 and the EAT without page faults is 195 ns; with a page fault at 8 ms, one fault
+costs as much as about 40,000 normal accesses, which is why the replacement algorithm matters.</p>
+<p><b>Verification.</b> At every boot esinos replays 16 exercises with known answers (FCFS 17,
+SJF 7, RR 5.67, SRTF 6.5, Priority 8.2, FIFO 15 / LRU 12 / Optimal 9, EAT 140 ns and 122 ns,
+a file-system round trip&hellip;) and reports <code>16/16</code>.</p>
+
+<h2>5. Links with the course</h2>
+<table>
+  <tr><th style="width:11%">Outcome</th><th>How the project uses it</th></tr>
+  <tr><td><b>CO1</b><br>OS fundamentals</td><td>Role of a kernel as a resource manager; user space versus kernel space (esinos is an
+  ordinary process that only imitates a kernel); boot sequence; process, PCB fields, ready queue, context switch;
+  a command-line tool run from the Linux terminal.</td></tr>
+  <tr><td><b>CO2</b><br>Scheduling, memory, files</td><td>The core of the project: FCFS, SJF, RR, Priority, preemption, Gantt chart, waiting and
+  turnaround times; pages and frames, page table, page fault, FIFO / LRU / Optimal, Belady's anomaly, TLB and EAT,
+  virtual memory; inodes, directory, superblock, free-block map, indexed allocation, internal fragmentation.</td></tr>
+  <tr><td><b>CO3</b><br>Shell and text tools</td><td>Options on the command line (<code>--demo</code>, <code>--selftest</code>,
+  <code>--no-pause</code>, <code>--no-color</code>), exit codes, output that can be redirected to a file, and plain-text
+  workload files that can be produced or filtered with the usual shell tools. Users and permissions are not simulated.</td></tr>
+</table>
+
+<h2>6. Limits and possible improvements</h2>
+<p>esinos is a simulation: there are no real interrupts and no real page tables. Processes have no
+I/O bursts, so the <i>waiting</i> state does not appear. The memory manager has no dirty bit and a
+single-level page table. The file system has one flat directory, files of at most 512 bytes (8
+direct pointers, no indirect block) and no permissions. Natural next steps would be aging for the
+Priority algorithm, the Clock algorithm for page replacement, and indirect blocks and
+sub-directories in the file system; the "one loop, small rules" design means the first two only
+require a new rule.</p>
+
+</body>
+</html>
